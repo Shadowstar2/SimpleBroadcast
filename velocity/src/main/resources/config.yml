@@ -25,3 +25,23 @@ auto-broadcast:
     - "<green>Enjoying the server? Join our Discord at <click:open_url:'https://discord.gg/example'><underlined><aqua>discord.gg/example</aqua></underlined></click>!"
     - "<gradient:#ff5555:#ffff55>Remember to vote daily</gradient> to earn rewards and support the server!"
     - "<yellow>Check out our server store for ranks, perks, and cosmetics at <click:open_url:'https://store.example.com'><gold><underlined>store.example.com</underlined></gold></click>!"
+
+  # Optional per-server scheduled broadcasts (each runs on its own independent timer).
+  # Keys must match your Velocity server names (or "all").
+  # These run independently of the top-level "enabled" setting above.
+  # Any omitted option (except "messages" and "enabled", which defaults to true) inherits from the top-level defaults above.
+  # servers:
+  #   lobby:
+  #     enabled: true
+  #     interval-seconds: 180
+  #     random: false
+  #     min-players: 1
+  #     use-prefix: true
+  #     play-sound: false
+  #     messages:
+  #       - "<aqua>Use <yellow>/server</yellow> to pick a gamemode!</aqua>"
+  #   survival:
+  #     enabled: true
+  #     interval-seconds: 600
+  #     messages:
+  #       - "<green>Remember to claim your land so it stays protected!</green>"

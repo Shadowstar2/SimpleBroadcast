@@ -4,8 +4,9 @@ A lightweight, modern Minecraft broadcast solution written in idiomatic **Kotlin
 
 ---
 
-## Highlights in v1.3.0
+## Highlights in v1.3.1
 
+- **Per-Server Scheduled Auto-Broadcasts (Velocity)**: Velocity now supports independent scheduled broadcast blocks under `auto-broadcast.servers.<server>`, each with its own timer, message rotation, and optional overrides inheriting top-level defaults. Runs independently of the top-level `auto-broadcast.enabled` flag while staying fully backwards-compatible with existing single-block configs.
 - **Configurable Scheduled Auto-Broadcasts**: Both Paper and Velocity support automated periodic broadcasts (`auto-broadcast`) with configurable interval, random or sequential message cycling, minimum player requirements, optional prefix prepending, sound playback, and target server routing (Velocity).
 - **Velocity Broadcast Sound Support**: Native Adventure sound playback on Velocity proxies supporting standard Minecraft sound keys (`minecraft:entity.experience_orb.pickup`) and Bukkit enum names (`ENTITY_EXPERIENCE_ORB_PICKUP`) with graceful fallback.
 - **Strict Default-Deny Permissions**: Both Paper and Velocity enforce strict default-deny access controls. Ordinary players cannot execute or tab-complete any commands unless explicitly granted permission via a permission plugin (e.g. LuckPerms), operator status, or `trusted-users`.
@@ -14,7 +15,7 @@ A lightweight, modern Minecraft broadcast solution written in idiomatic **Kotlin
 - **Trusted Users Access Control**: Configurable `trusted-users` list (usernames or UUIDs) enabling permission-free usage on vanilla/semi-vanilla servers and proxies without LuckPerms.
 - **Unified Access Checks**: Centralized `hasAccess` helper enforcing permission, console bypass, and trusted-user verification across command execution, Brigadier permissions, and tab completion.
 - **Embedded & Relocated Kotlin Runtime**: `kotlin-stdlib` is shaded and relocated (`dev.announce.simplebroadcast.libs.kotlin`) into both plugin JARs.
-- **Clean Artifacts**: Dedicated standalone shaded builds for Paper (`SimpleBroadcast-Paper-1.3.0.jar`) and Velocity (`SimpleBroadcast-Velocity-1.3.0.jar`), with unshaded archives tagged as `-plain`.
+- **Clean Artifacts**: Dedicated standalone shaded builds for Paper (`SimpleBroadcast-Paper-1.3.1.jar`) and Velocity (`SimpleBroadcast-Velocity-1.3.1.jar`), with unshaded archives tagged as `-plain`.
 
 ---
 
@@ -88,7 +89,7 @@ auto-broadcast:
 ### Features
 - **Proxy-Wide & Server-Targeted Broadcasting**: Broadcast to the entire proxy network (`all`) or target a specific registered backend server (`<server>`), broadcasting to target players and the proxy console.
 - **Broadcast Sound Effect**: Plays a customizable sound to targeted players using Kyori Adventure (default: `minecraft:entity.experience_orb.pickup` or Bukkit sound names), or leave blank to disable.
-- **Scheduled Auto-Broadcasts**: Configurable repeating timer with target choice (`all` or server), min-player threshold, random or sequential cycling, optional prefix, and optional sound notifications.
+- **Scheduled Auto-Broadcasts**: Configurable repeating timer with target choice (`all` or server), min-player threshold, random or sequential cycling, optional prefix, optional sound notifications, and independent per-server schedules via `auto-broadcast.servers`.
 - **Standalone Proxy Plugin**: Operates directly on the Velocity proxy without needing any database or backend sub-plugins.
 - **Invalid Target Detection**: Clean error feedback detailing all currently registered target choices if an unknown target is entered.
 - **MiniMessage Support**: Complete Kyori Adventure MiniMessage rendering for prefixes and broadcast messages.
@@ -142,6 +143,26 @@ auto-broadcast:
     - "<green>Enjoying the server? Join our Discord at <click:open_url:'https://discord.gg/example'><underlined><aqua>discord.gg/example</aqua></underlined></click>!"
     - "<gradient:#ff5555:#ffff55>Remember to vote daily</gradient> to earn rewards and support the server!"
     - "<yellow>Check out our server store for ranks, perks, and cosmetics at <click:open_url:'https://store.example.com'><gold><underlined>store.example.com</underlined></gold></click>!"
+
+  # Optional per-server scheduled broadcasts (each runs on its own independent timer).
+  # Keys must match your Velocity server names (or "all").
+  # These run independently of the top-level "enabled" setting above.
+  # Any omitted option (except "messages" and "enabled", which defaults to true) inherits from the top-level defaults above.
+  # servers:
+  #   lobby:
+  #     enabled: true
+  #     interval-seconds: 180
+  #     random: false
+  #     min-players: 1
+  #     use-prefix: true
+  #     play-sound: false
+  #     messages:
+  #       - "<aqua>Use <yellow>/server</yellow> to pick a gamemode!</aqua>"
+  #   survival:
+  #     enabled: true
+  #     interval-seconds: 600
+  #     messages:
+  #       - "<green>Remember to claim your land so it stays protected!</green>"
 ```
 
 ---
@@ -181,8 +202,8 @@ This project uses Gradle with the Kotlin DSL and Java 21.
    ./gradlew build
    ```
 3. Compiled standalone artifacts will be located at:
-   - Paper: `paper/build/libs/SimpleBroadcast-Paper-1.3.0.jar`
-   - Velocity: `velocity/build/libs/SimpleBroadcast-Velocity-1.3.0.jar`
+   - Paper: `paper/build/libs/SimpleBroadcast-Paper-1.3.1.jar`
+   - Velocity: `velocity/build/libs/SimpleBroadcast-Velocity-1.3.1.jar`
 
 ---
 

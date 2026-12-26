@@ -23,6 +23,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.inputStream
@@ -42,7 +43,7 @@ data class AutoBroadcastConfig(
 @Plugin(
     id = "simplebroadcastvelocity",
     name = "SimpleBroadcastVelocity",
-    version = "1.3.0",
+    version = "1.3.1",
     description = "Velocity broadcast plugin with MiniMessage support.",
     authors = ["Shadowstar2"],
     url = "https://github.com/Shadowstar2/SimpleBroadcast"
@@ -61,9 +62,10 @@ class SimpleBroadcastVelocity @Inject constructor(
         private set
     var autoBroadcastConfig: AutoBroadcastConfig = AutoBroadcastConfig()
         private set
+    var serverAutoBroadcastConfigs: List<AutoBroadcastConfig> = emptyList()
+        private set
 
-    private var autoBroadcastTask: ScheduledTask? = null
-    private var lastAutoMessageIndex: Int = -1
+    private val autoBroadcastTasks: MutableList<ScheduledTask> = mutableListOf()
 
     companion object {
         const val DEFAULT_PREFIX = "<bold><gradient:#3939FF:#782AD4>[Announce]</gradient></bold> "
@@ -90,7 +92,7 @@ class SimpleBroadcastVelocity @Inject constructor(
 
         startAutoBroadcast()
 
-        logger.info("SimpleBroadcastVelocity v1.3.0 by Shadowstar2 enabled — https://github.com/Shadowstar2/SimpleBroadcast")
+        logger.info("SimpleBroadcastVelocity v1.3.1 by Shadowstar2 enabled — https://github.com/Shadowstar2/SimpleBroadcast")
     }
 
     @Subscribe
@@ -99,7 +101,7 @@ class SimpleBroadcastVelocity @Inject constructor(
     }
 
     fun loadConfig() {
-        val (loadedPrefix, loadedSound, loadedTrusted, loadedAuto) = runCatching {
+        val loaded = runCatching {
             if (!dataDirectory.exists()) {
                 dataDirectory.createDirectories()
             }
@@ -141,16 +143,38 @@ class SimpleBroadcastVelocity @Inject constructor(
                     AutoBroadcastConfig()
                 }
 
-                Tuple4(pref, snd, trusted, autoConfig)
+                val rawServers = rawAuto?.get("servers") as? Map<*, *>
+                val serverConfigs = rawServers?.mapNotNull { (rawKey, rawValue) ->
+                    val serverName = rawKey?.toString()?.trim().orEmpty()
+                    val entry = rawValue as? Map<*, *> ?: return@mapNotNull null
+                    if (serverName.isEmpty()) return@mapNotNull null
+
+                    AutoBroadcastConfig(
+                        enabled = entry["enabled"] as? Boolean ?: true,
+                        intervalSeconds = (entry["interval-seconds"] as? Number)?.toLong() ?: autoConfig.intervalSeconds,
+                        random = entry["random"] as? Boolean ?: autoConfig.random,
+                        minPlayers = (entry["min-players"] as? Number)?.toInt() ?: autoConfig.minPlayers,
+                        usePrefix = entry["use-prefix"] as? Boolean ?: autoConfig.usePrefix,
+                        playSound = entry["play-sound"] as? Boolean ?: autoConfig.playSound,
+                        target = serverName,
+                        messages = when (val rawMsgs = entry["messages"]) {
+                            is List<*> -> rawMsgs.mapNotNull { it?.toString() }
+                            else -> emptyList()
+                        }
+                    )
+                } ?: emptyList()
+
+                LoadedConfig(pref, snd, trusted, autoConfig, serverConfigs)
             }
         }.onFailure { e ->
             logger.error("Failed to load config.yml", e)
-        }.getOrDefault(Tuple4(DEFAULT_PREFIX, DEFAULT_SOUND, emptyList(), AutoBroadcastConfig()))
+        }.getOrDefault(LoadedConfig(DEFAULT_PREFIX, DEFAULT_SOUND, emptyList(), AutoBroadcastConfig(), emptyList()))
 
-        prefix = loadedPrefix
-        sound = loadedSound
-        trustedUsers = loadedTrusted
-        autoBroadcastConfig = loadedAuto
+        prefix = loaded.prefix
+        sound = loaded.sound
+        trustedUsers = loaded.trustedUsers
+        autoBroadcastConfig = loaded.autoBroadcastConfig
+        serverAutoBroadcastConfigs = loaded.serverAutoBroadcastConfigs
     }
 
     fun reloadConfig() {
@@ -161,27 +185,36 @@ class SimpleBroadcastVelocity @Inject constructor(
 
     fun startAutoBroadcast() {
         stopAutoBroadcast()
-        lastAutoMessageIndex = -1
 
-        if (!autoBroadcastConfig.enabled || autoBroadcastConfig.messages.isEmpty()) {
-            return
+        val schedules = buildList {
+            if (autoBroadcastConfig.enabled && autoBroadcastConfig.messages.isNotEmpty()) {
+                add(autoBroadcastConfig)
+            }
+            serverAutoBroadcastConfigs.forEach { cfg ->
+                if (cfg.enabled && cfg.messages.isNotEmpty()) {
+                    add(cfg)
+                }
+            }
         }
 
-        val interval = maxOf(1L, autoBroadcastConfig.intervalSeconds)
-        autoBroadcastTask = server.scheduler.buildTask(this, Runnable {
-            runAutoBroadcast()
-        }).delay(interval, TimeUnit.SECONDS)
-          .repeat(interval, TimeUnit.SECONDS)
-          .schedule()
+        schedules.forEach { cfg ->
+            val interval = maxOf(1L, cfg.intervalSeconds)
+            val lastIndex = AtomicInteger(-1)
+            val task = server.scheduler.buildTask(this, Runnable {
+                runAutoBroadcast(cfg, lastIndex)
+            }).delay(interval, TimeUnit.SECONDS)
+              .repeat(interval, TimeUnit.SECONDS)
+              .schedule()
+            autoBroadcastTasks.add(task)
+        }
     }
 
     fun stopAutoBroadcast() {
-        autoBroadcastTask?.cancel()
-        autoBroadcastTask = null
+        autoBroadcastTasks.forEach { it.cancel() }
+        autoBroadcastTasks.clear()
     }
 
-    private fun runAutoBroadcast() {
-        val cfg = autoBroadcastConfig
+    private fun runAutoBroadcast(cfg: AutoBroadcastConfig, lastIndex: AtomicInteger) {
         if (!cfg.enabled || cfg.messages.isEmpty()) return
 
         val targetPlayers: Collection<Player> = if (cfg.target.equals("all", ignoreCase = true)) {
@@ -200,18 +233,19 @@ class SimpleBroadcastVelocity @Inject constructor(
         }
 
         val messages = cfg.messages
+        val previousIndex = lastIndex.get()
         val nextIndex = if (messages.size <= 1) {
             0
         } else if (cfg.random) {
             var next = Random.nextInt(messages.size)
-            if (next == lastAutoMessageIndex) {
+            if (next == previousIndex) {
                 next = (next + 1 + Random.nextInt(messages.size - 1)) % messages.size
             }
             next
         } else {
-            (lastAutoMessageIndex + 1) % messages.size
+            (previousIndex + 1) % messages.size
         }
-        lastAutoMessageIndex = nextIndex
+        lastIndex.set(nextIndex)
 
         val rawMessage = messages[nextIndex]
         val messageText = if (cfg.usePrefix) prefix + rawMessage else rawMessage
@@ -304,5 +338,11 @@ class SimpleBroadcastVelocity @Inject constructor(
         }
     }
 
-    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class LoadedConfig(
+        val prefix: String,
+        val sound: String,
+        val trustedUsers: List<String>,
+        val autoBroadcastConfig: AutoBroadcastConfig,
+        val serverAutoBroadcastConfigs: List<AutoBroadcastConfig>
+    )
 }
